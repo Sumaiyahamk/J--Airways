@@ -1,37 +1,117 @@
 import logging
 
 import mysql.connector
+import pandas as pd
 import streamlit as st
 
-from crud import add_passenger
+from crud import (
+    add_passenger,
+    delete_passenger,
+    get_passengers,
+    search_passengers,
+    update_passenger,
+)
 
 logger = logging.getLogger(__name__)
 
+COLUMNS = ["Passenger ID", "First Name", "Last Name", "Gender", "Age", "Nationality"]
+
+st.set_page_config(page_title="Global Airline Booking Portal", layout="wide")
 st.title("Global Airline Booking Portal")
 
-with st.form("add_passenger_form"):
-    passenger_id = st.text_input("Passenger ID")
-    first_name = st.text_input("First Name")
-    last_name = st.text_input("Last Name")
-    gender = st.selectbox("Gender", ["Male", "Female", "Other"])
-    age = st.number_input("Age", min_value=0, step=1)
-    nationality = st.text_input("Nationality")
-    submitted = st.form_submit_button("Add Passenger")
+tab_read, tab_create, tab_update, tab_delete = st.tabs(
+    ["Search & View", "Add Passenger", "Update Age", "Delete Passenger"]
+)
 
-if submitted:
-    try:
-        add_passenger(
-            passenger_id,
-            first_name,
-            last_name,
-            gender,
-            int(age),
-            nationality,
-        )
-    except ValueError as error:
-        st.error(str(error))
-    except mysql.connector.Error:
-        logger.exception("Saving passenger failed")
-        st.error("Could not save passenger. Please try again.")
+with tab_read:
+    st.subheader("Search or Browse Passengers")
+    with st.form("search_passenger_form"):
+        search_query = st.text_input("Search by Passenger ID, First Name, or Last Name")
+        search_submitted = st.form_submit_button("Search")
+
+    if search_submitted:
+        try:
+            rows = search_passengers(search_query)
+        except ValueError as error:
+            st.error(str(error))
+        except mysql.connector.Error:
+            logger.exception("Searching passengers failed")
+            st.error("Could not search passengers. Please try again.")
+        else:
+            if rows:
+                st.dataframe(pd.DataFrame(rows, columns=COLUMNS), hide_index=True)
+            else:
+                st.info("No matching passengers found.")
     else:
-        st.success("Passenger added successfully!")
+        try:
+            sample_rows = get_passengers(limit=20)
+            st.caption("Showing sample of 20 passengers:")
+            st.dataframe(pd.DataFrame(sample_rows, columns=COLUMNS), hide_index=True)
+        except mysql.connector.Error:
+            logger.exception("Loading sample passengers failed")
+            st.error("Could not load passenger list from the database.")
+
+with tab_create:
+    st.subheader("Register New Passenger")
+    with st.form("add_passenger_form"):
+        passenger_id = st.text_input("Passenger ID")
+        first_name = st.text_input("First Name")
+        last_name = st.text_input("Last Name")
+        gender = st.selectbox("Gender", ["Male", "Female", "Other"])
+        age = st.number_input("Age", min_value=0, max_value=120, step=1)
+        nationality = st.text_input("Nationality")
+        submitted = st.form_submit_button("Add Passenger")
+
+    if submitted:
+        try:
+            add_passenger(
+                passenger_id,
+                first_name,
+                last_name,
+                gender,
+                int(age),
+                nationality,
+            )
+        except ValueError as error:
+            st.error(str(error))
+        except mysql.connector.Error:
+            logger.exception("Saving passenger failed")
+            st.error("Could not save passenger. Please try again.")
+        else:
+            st.success("Passenger added successfully!")
+
+with tab_update:
+    st.subheader("Update Passenger Age")
+    with st.form("update_passenger_form"):
+        update_id = st.text_input("Passenger ID to Update")
+        new_age = st.number_input("New Age", min_value=0, max_value=120, step=1)
+        update_submitted = st.form_submit_button("Update Age")
+
+    if update_submitted:
+        try:
+            update_passenger(update_id, int(new_age))
+        except ValueError as error:
+            st.error(str(error))
+        except mysql.connector.Error:
+            logger.exception("Updating passenger failed")
+            st.error("Could not update passenger. Please try again.")
+        else:
+            st.success("Passenger age updated successfully!")
+
+with tab_delete:
+    st.subheader("Delete Passenger Record")
+    st.warning("Deleting a passenger permanently removes the record from the database.")
+    with st.form("delete_passenger_form"):
+        delete_id = st.text_input("Passenger ID to Delete")
+        delete_submitted = st.form_submit_button("Delete Passenger")
+
+    if delete_submitted:
+        try:
+            delete_passenger(delete_id)
+        except ValueError as error:
+            st.error(str(error))
+        except mysql.connector.Error:
+            logger.exception("Deleting passenger failed")
+            st.error("Could not delete passenger. Please try again.")
+        else:
+            st.success("Passenger deleted successfully!")

@@ -1,5 +1,5 @@
 from database import connect_db
-from validation import validate_passenger
+from validation import MAX_AGE, MIN_AGE, validate_passenger, validate_text
 
 
 def add_passenger(passenger_id, first_name, last_name, gender, age, nationality):
@@ -34,14 +34,38 @@ def get_passengers(limit=20):
         LIMIT %s
         """
         cursor.execute(sql, (limit,))
-        rows = cursor.fetchall()
-        return rows
+        return cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def search_passengers(search_term, limit=50):
+    cleaned_term = validate_text(search_term, "Search term", 100)
+    conn = connect_db()
+    cursor = conn.cursor()
+    try:
+        sql = """
+        SELECT Passenger_id, First_name, Last_name, Gender, Age, Nationality
+        FROM Passenger
+        WHERE Passenger_id = %s OR First_name LIKE %s OR Last_name LIKE %s
+        LIMIT %s
+        """
+        like_pattern = f"%{cleaned_term}%"
+        cursor.execute(sql, (cleaned_term, like_pattern, like_pattern, limit))
+        return cursor.fetchall()
     finally:
         cursor.close()
         conn.close()
 
 
 def update_passenger(passenger_id, age):
+    cleaned_id = validate_text(passenger_id, "Passenger ID", 50)
+    if type(age) is not int or age < MIN_AGE or age > MAX_AGE:
+        raise ValueError(
+            f"Age must be a whole number between {MIN_AGE} and {MAX_AGE}."
+        )
+
     conn = connect_db()
     cursor = conn.cursor()
     try:
@@ -50,7 +74,7 @@ def update_passenger(passenger_id, age):
         SET Age = %s
         WHERE Passenger_id = %s
         """
-        cursor.execute(sql, (age, passenger_id))
+        cursor.execute(sql, (age, cleaned_id))
         if cursor.rowcount == 0:
             raise ValueError("Passenger ID not found.")
         conn.commit()
@@ -63,11 +87,13 @@ def update_passenger(passenger_id, age):
 
 
 def delete_passenger(passenger_id):
+    cleaned_id = validate_text(passenger_id, "Passenger ID", 50)
+
     conn = connect_db()
     cursor = conn.cursor()
     try:
         sql = "DELETE FROM Passenger WHERE Passenger_id = %s"
-        cursor.execute(sql, (passenger_id,))
+        cursor.execute(sql, (cleaned_id,))
         if cursor.rowcount == 0:
             raise ValueError("Passenger ID not found.")
         conn.commit()
