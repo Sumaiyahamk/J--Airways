@@ -7,6 +7,7 @@ import streamlit as st
 from crud import (
     add_passenger,
     delete_passenger,
+    get_passenger_by_id,
     get_passengers,
     search_passengers,
     update_passenger,
@@ -15,12 +16,13 @@ from crud import (
 logger = logging.getLogger(__name__)
 
 COLUMNS = ["Passenger ID", "First Name", "Last Name", "Gender", "Age", "Nationality"]
+GENDER_OPTIONS = ["Male", "Female", "Other"]
 
-st.set_page_config(page_title="Global Airline Booking Portal", layout="wide")
-st.title("Global Airline Booking Portal")
+st.set_page_config(page_title="J-Airline Information Portal", layout="wide")
+st.title("J-Airline Information Portal")
 
 tab_read, tab_create, tab_update, tab_delete = st.tabs(
-    ["Search & View", "Add Passenger", "Update Age", "Delete Passenger"]
+    ["Search & View", "Add Passenger", "Update Passenger", "Delete Passenger"]
 )
 
 with tab_read:
@@ -81,22 +83,77 @@ with tab_create:
             st.success("Passenger added successfully!")
 
 with tab_update:
-    st.subheader("Update Passenger Age")
-    with st.form("update_passenger_form"):
-        update_id = st.text_input("Passenger ID to Update")
-        new_age = st.number_input("New Age", min_value=0, max_value=120, step=1)
-        update_submitted = st.form_submit_button("Update Age")
+    st.subheader("Retrieve & Edit Passenger Information")
 
-    if update_submitted:
+    # Step 1: Retrieve existing passenger record by Passenger ID.
+    with st.form("retrieve_passenger_form"):
+        lookup_id = st.text_input("Passenger ID to Retrieve")
+        retrieve_submitted = st.form_submit_button("Retrieve Info")
+
+    if retrieve_submitted:
         try:
-            update_passenger(update_id, int(new_age))
+            record = get_passenger_by_id(lookup_id)
         except ValueError as error:
+            st.session_state.pop("retrieved_passenger", None)
+            st.session_state.pop("editing_passenger", None)
             st.error(str(error))
         except mysql.connector.Error:
-            logger.exception("Updating passenger failed")
-            st.error("Could not update passenger. Please try again.")
+            st.session_state.pop("retrieved_passenger", None)
+            st.session_state.pop("editing_passenger", None)
+            logger.exception("Retrieving passenger failed")
+            st.error("Could not retrieve passenger. Please try again.")
         else:
-            st.success("Passenger age updated successfully!")
+            st.session_state["retrieved_passenger"] = record
+            st.session_state["editing_passenger"] = False
+
+    # Step 2: Show retrieved info and an Edit button to unlock specific field changes.
+    retrieved = st.session_state.get("retrieved_passenger")
+    if retrieved:
+        st.caption("Retrieved Passenger Record:")
+        st.dataframe(pd.DataFrame([retrieved], columns=COLUMNS), hide_index=True)
+
+        if st.button("Edit", key="start_edit_passenger"):
+            st.session_state["editing_passenger"] = True
+
+        if st.session_state.get("editing_passenger"):
+            rec_id, rec_first, rec_last, rec_gender, rec_age, rec_nat = retrieved
+            gender_index = (
+                GENDER_OPTIONS.index(rec_gender) if rec_gender in GENDER_OPTIONS else 0
+            )
+
+            with st.form("edit_passenger_details_form"):
+                st.text_input("Passenger ID", value=rec_id, disabled=True)
+                edit_first = st.text_input("First Name", value=rec_first)
+                edit_last = st.text_input("Last Name", value=rec_last)
+                edit_gender = st.selectbox(
+                    "Gender", GENDER_OPTIONS, index=gender_index
+                )
+                edit_age = st.number_input(
+                    "Age", min_value=0, max_value=120, step=1, value=int(rec_age)
+                )
+                edit_nationality = st.text_input("Nationality", value=rec_nat)
+                save_edit = st.form_submit_button("Save Changes")
+
+            if save_edit:
+                try:
+                    update_passenger(
+                        rec_id,
+                        int(edit_age),
+                        first_name=edit_first,
+                        last_name=edit_last,
+                        gender=edit_gender,
+                        nationality=edit_nationality,
+                    )
+                    refreshed_record = get_passenger_by_id(rec_id)
+                except ValueError as error:
+                    st.error(str(error))
+                except mysql.connector.Error:
+                    logger.exception("Updating passenger failed")
+                    st.error("Could not update passenger. Please try again.")
+                else:
+                    st.session_state["retrieved_passenger"] = refreshed_record
+                    st.session_state["editing_passenger"] = False
+                    st.success("Passenger details updated successfully!")
 
 with tab_delete:
     st.subheader("Delete Passenger Record")
